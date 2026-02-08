@@ -13,18 +13,31 @@ cargo clippy         # Lint
 cargo fmt            # Format code
 ```
 
+Building requires `protoc` (protobuf compiler) installed for the LanceDB dependency.
+
 ## Architecture
 
-elmer-bot is a RAG-powered AI Discord bot using Ollama for local LLM inference. The design spec is in `spec.md`.
+elmer-bot is a RAG-powered AI assistant using Ollama for local LLM inference. It ingests markdown documents, embeds them into a persistent LanceDB vector store, and answers questions grounded in retrieved context.
+
+**Data flow:** `ingest` must be run first to populate LanceDB on disk (`./data/lancedb`). Then `query`, `discord`, and `api` read from that store — they do not re-ingest.
 
 **Layered architecture with a shared core:**
-- **`AppCore`** — Central struct holding the Rig agent, Ollama client, in-memory vector store, and document ingestion pipeline. Wrapped in `Arc` for sharing across interfaces.
-- **Three interface layers** consume AppCore: Discord bot (Poise), REST API (Axum), and direct CLI queries.
-- **CLI (Clap)** dispatches subcommands: `discord`, `api`, `ingest`, `query`.
+- **`AppCore`** (`src/core.rs`) — Central struct holding the Ollama client, LanceDB connection, and embedding config. Exposes `ingest_documents()` and `query()`. Wrapped in `Arc` for sharing across interfaces.
+- **Three interface layers** consume AppCore independently:
+  - `src/discord.rs` — Poise-based Discord bot with `/ask-elmer` slash command and @mention handling
+  - `src/api.rs` — Axum REST API with `POST /query` endpoint (`{"question": "..."} -> {"answer": "..."}`)
+  - CLI query — direct `query` subcommand in `main.rs`
+- **`src/cli.rs`** — Clap derive-based CLI with global args (`--db-path`, `--model`, `--embedding-model`, `--ollama-url`) and subcommands: `discord`, `api`, `ingest`, `query`
+
+**RAG pipeline in `AppCore`:**
+1. Documents are chunked with `text-splitter` (markdown-aware), embedded via Ollama using `rig-core`'s `EmbeddingsBuilder`
+2. Embeddings are stored as Arrow `RecordBatch` (columns: `id` Utf8, `content` Utf8, `embedding` FixedSizeList\<Float64\>) in LanceDB
+3. Queries use `rig-lancedb`'s `LanceDbVectorIndex` with `VectorSearchRequest<LanceDBFilter>` for vector search, then feed top-k results as context into a Rig agent
 
 **Key patterns:**
-- `anyhow::Result` for application errors, `thiserror` for library-style errors (e.g., API error types).
-- Async throughout via Tokio. Discord responses use `ctx.defer()` to handle slow LLM inference.
-- Documents are chunked with `text-splitter` (markdown-aware), embedded via Ollama, stored in Rig's `InMemoryVectorStore`.
+- `anyhow::Result` for application errors, `thiserror` for API error types
+- Embedding dimensions are auto-detected from Ollama's `/api/show` endpoint, or manually set via `--embedding-ndims`
+- Document embeddings use `"search_document: "` prefix; queries use `"search_query: "` prefix (nomic-embed-text convention)
+- Discord string truncation uses `.chars().take(N)` to avoid panicking on multi-byte UTF-8
 
-**Runtime dependency:** Requires Ollama running at `localhost:11434` with models pulled (e.g., `mistral:7b` and `nomic-embed-text`). The Discord bot requires `DISCORD_TOKEN` env var.
+**Runtime dependency:** Requires Ollama running at `localhost:11434` with models pulled. The Discord bot requires `DISCORD_TOKEN` env var.
