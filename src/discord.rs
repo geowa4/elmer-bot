@@ -73,6 +73,7 @@ async fn event_handler(
     _framework: poise::FrameworkContext<'_, Data, Error>,
     data: &Data,
 ) -> Result<(), Error> {
+    tracing::debug!(event = event.snake_case_name(), "Event received");
     match event {
         FullEvent::Ready { data_about_bot } => {
             tracing::info!("Bot connected as {}", data_about_bot.user.name);
@@ -83,10 +84,35 @@ async fn event_handler(
             }
 
             let bot_id = ctx.cache.current_user().id;
-            let mentioned = new_message.mentions.iter().any(|u| u.id == bot_id);
+            let role_mentioned = new_message.guild_id.is_some_and(|guild_id| {
+                ctx.cache
+                    .guild(guild_id)
+                    .and_then(|guild| {
+                        guild.members.get(&bot_id).map(|member| {
+                            new_message
+                                .mention_roles
+                                .iter()
+                                .any(|r| member.roles.contains(r))
+                        })
+                    })
+                    .unwrap_or(false)
+            });
+            let mentioned = new_message.mentions.iter().any(|u| u.id == bot_id)
+                || new_message.content.contains(&format!("<@{}>", bot_id))
+                || new_message.content.contains(&format!("<@!{}>", bot_id))
+                || role_mentioned;
 
             if mentioned {
-                handle_mention(ctx, new_message, data, bot_id).await?;
+                tracing::info!("Mention detected from {}", new_message.author.name);
+                if let Err(e) = handle_mention(ctx, new_message, data, bot_id).await {
+                    tracing::error!("Failed to handle mention: {}", e);
+                    let _ = new_message
+                        .reply(
+                            &ctx.http,
+                            "Sorry, something went wrong processing your message.",
+                        )
+                        .await;
+                }
             }
         }
         _ => {}
@@ -116,7 +142,10 @@ async fn handle_mention(
 
     let response = match data.core.query(&question).await {
         Ok(answer) => answer,
-        Err(e) => format!("Error: {}", e),
+        Err(e) => {
+            tracing::warn!("Query failed for mention: {}", e);
+            format!("Sorry, I ran into an error: {}", e)
+        }
     };
 
     msg.reply(&ctx.http, &truncate_for_discord(&response))
@@ -155,6 +184,10 @@ pub async fn run_discord_bot(token: String, core: Arc<AppCore>) -> Result<()> {
             on_error: |error| Box::pin(on_error(error)),
             event_handler: |ctx, event, framework, data| {
                 Box::pin(event_handler(ctx, event, framework, data))
+            },
+            prefix_options: poise::PrefixFrameworkOptions {
+                mention_as_prefix: false,
+                ..Default::default()
             },
             ..Default::default()
         })
