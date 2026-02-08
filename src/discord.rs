@@ -23,13 +23,60 @@ pub fn truncate_for_discord(response: &str) -> String {
     }
 }
 
-/// Extract the question from a mention message by stripping the bot mention
+/// Extract the question from a mention message by stripping bot and role mentions
 pub fn extract_question(content: &str, bot_id: serenity::UserId) -> String {
-    content
+    let stripped = content
         .replace(&format!("<@{}>", bot_id), "")
-        .replace(&format!("<@!{}>", bot_id), "")
-        .trim()
-        .to_string()
+        .replace(&format!("<@!{}>", bot_id), "");
+    // Strip role mentions like <@&123456789>
+    strip_role_mentions(&stripped).trim().to_string()
+}
+
+/// Strip Discord role mention patterns (`<@&ROLE_ID>`) from text
+fn strip_role_mentions(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '<' {
+            // Check for <@& pattern
+            let mut buf = String::from(c);
+            let mut is_role_mention = false;
+            if chars.peek() == Some(&'@') {
+                buf.push(chars.next().unwrap());
+                if chars.peek() == Some(&'&') {
+                    buf.push(chars.next().unwrap());
+                    // Consume digits
+                    let mut has_digits = false;
+                    while chars.peek().is_some_and(|ch| ch.is_ascii_digit()) {
+                        buf.push(chars.next().unwrap());
+                        has_digits = true;
+                    }
+                    if has_digits && chars.peek() == Some(&'>') {
+                        chars.next(); // consume '>'
+                        is_role_mention = true;
+                    }
+                }
+            }
+            if !is_role_mention {
+                result.push_str(&buf);
+            }
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}
+
+/// Query the core and return a user-friendly response, logging errors server-side
+async fn query_with_fallback(core: &AppCore, question: &str) -> String {
+    match core.query(question).await {
+        Ok(answer) => answer,
+        Err(e) => {
+            tracing::warn!("Query failed: {}", e);
+            "Sorry, I ran into an error processing your question. Please try again later."
+                .to_string()
+        }
+    }
 }
 
 /// The /ask-elmer slash command
@@ -40,10 +87,7 @@ pub async fn ask_elmer(
 ) -> Result<(), Error> {
     ctx.defer().await?;
 
-    let response = match ctx.data().core.query(&question).await {
-        Ok(answer) => answer,
-        Err(e) => format!("Error: {}", e),
-    };
+    let response = query_with_fallback(&ctx.data().core, &question).await;
 
     ctx.say(&truncate_for_discord(&response)).await?;
     Ok(())
@@ -140,13 +184,7 @@ async fn handle_mention(
 
     let _typing = msg.channel_id.start_typing(&ctx.http);
 
-    let response = match data.core.query(&question).await {
-        Ok(answer) => answer,
-        Err(e) => {
-            tracing::warn!("Query failed for mention: {}", e);
-            format!("Sorry, I ran into an error: {}", e)
-        }
-    };
+    let response = query_with_fallback(&data.core, &question).await;
 
     msg.reply(&ctx.http, &truncate_for_discord(&response))
         .await?;
@@ -267,5 +305,31 @@ mod tests {
         let bot_id = serenity::UserId::new(123456789);
         let content = "<@123456789>   How does RAG work?  ";
         assert_eq!(extract_question(content, bot_id), "How does RAG work?");
+    }
+
+    #[test]
+    fn test_extract_question_role_mention() {
+        let bot_id = serenity::UserId::new(123456789);
+        let content = "<@&987654321> What is Rust?";
+        assert_eq!(extract_question(content, bot_id), "What is Rust?");
+    }
+
+    #[test]
+    fn test_extract_question_mixed_mentions() {
+        let bot_id = serenity::UserId::new(123456789);
+        let content = "<@123456789> <@&987654321> What is Rust?";
+        assert_eq!(extract_question(content, bot_id), "What is Rust?");
+    }
+
+    #[test]
+    fn test_strip_role_mentions_no_match() {
+        assert_eq!(strip_role_mentions("hello world"), "hello world");
+        assert_eq!(strip_role_mentions("<@123>"), "<@123>");
+        assert_eq!(strip_role_mentions("<@&>"), "<@&>");
+    }
+
+    #[test]
+    fn test_strip_role_mentions_multiple() {
+        assert_eq!(strip_role_mentions("<@&111> hi <@&222>"), " hi ");
     }
 }

@@ -16,6 +16,12 @@ if ! cargo clippy --all-targets --all-features -- -D warnings 2>&1; then
   failures+=("cargo clippy: lint warnings found")
 fi
 
+if command -v cargo-deny &> /dev/null; then
+  if ! cargo deny check 2>&1; then
+    failures+=("cargo deny: dependency check failed")
+  fi
+fi
+
 if ! cargo build 2>&1; then
   failures+=("cargo build: compilation failed")
 fi

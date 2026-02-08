@@ -45,6 +45,22 @@ elmer-bot is a RAG-powered AI assistant using Ollama for local LLM inference. It
 - Users typically @mention the bot's **role** (`<@&ROLE_ID>`), not the bot user (`<@USER_ID>`)
 - Mention detection checks three sources: `message.mentions` vec, content string patterns (`<@ID>`, `<@!ID>`), and role mentions via guild member cache lookup
 - `mention_as_prefix` is explicitly `false` — poise does not consume mentions as prefix commands
-- `extract_question` strips user mention patterns but not role mentions from content; role mention syntax (`<@&...>`) remains in the question text
+- `extract_question` strips user mention patterns (`<@ID>`, `<@!ID>`) and role mention patterns (`<@&ROLE_ID>`) from content
 
 **Runtime dependency:** Requires Ollama running at `localhost:11434` with models pulled. The Discord bot requires `DISCORD_TOKEN` env var (supports `.env` via dotenvy).
+
+## Security Notes
+
+**Known trade-offs (by design):**
+- **Prompt injection:** User questions and ingested documents flow into the LLM agent as context. No sanitization can fully prevent prompt injection against an LLM. The preamble provides soft guardrails. For higher assurance, consider output filtering or a separate validation LLM.
+- **CORS:** `CorsLayer::permissive()` is used since the API is intended for local use. For production, replace with an explicit allow-list.
+- **API authentication:** None implemented. Acceptable for localhost-only usage (the default). Would need auth if exposed.
+- **Rate limiting:** Not implemented. Consider `tower_governor` if the API is exposed.
+
+**Hardening applied:**
+- API binds to `127.0.0.1` by default (use `--host 0.0.0.0` to override)
+- Error messages returned to users are generic; internal details are logged server-side only
+- API enforces a 10,000 character question limit
+- Embedding dimension auto-detection validates bounds (1..=10,000)
+- Ollama HTTP requests have a 30-second timeout
+- `cargo deny check` runs in the stop hook for dependency vulnerability and license scanning

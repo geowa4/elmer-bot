@@ -24,11 +24,11 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(log_level).init();
 
     let config = CoreConfig {
-        llm_model: cli.model.clone(),
-        embedding_model: cli.embedding_model.clone(),
+        llm_model: cli.model,
+        embedding_model: cli.embedding_model,
         embedding_ndims: cli.embedding_ndims,
-        ollama_url: cli.ollama_url.clone(),
-        db_path: cli.db_path.clone(),
+        ollama_url: cli.ollama_url,
+        db_path: cli.db_path,
         ..Default::default()
     };
 

@@ -71,11 +71,16 @@ async fn query(
         return Err(ApiError::BadRequest("Question cannot be empty".to_string()));
     }
 
-    let answer = state
-        .core
-        .query(&payload.question)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    if payload.question.len() > 10_000 {
+        return Err(ApiError::BadRequest(
+            "Question exceeds maximum length of 10,000 characters".to_string(),
+        ));
+    }
+
+    let answer = state.core.query(&payload.question).await.map_err(|e| {
+        tracing::error!("Query failed: {}", e);
+        ApiError::Internal("Failed to process query".to_string())
+    })?;
 
     Ok(Json(QueryResponse { answer }))
 }

@@ -12,7 +12,7 @@ use rig::{
 use rig_lancedb::{LanceDBFilter, LanceDbVectorIndex, SearchParams};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 use text_splitter::MarkdownSplitter;
 use walkdir::WalkDir;
 
@@ -120,7 +120,7 @@ impl AppCore {
             .api_key(rig::client::Nothing)
             .base_url(&config.ollama_url)
             .build()
-            .expect("Failed to build Ollama client");
+            .context("Failed to build Ollama client")?;
 
         let embedding_ndims = match config.embedding_ndims {
             Some(n) => {
@@ -263,7 +263,10 @@ async fn detect_embedding_ndims(ollama_url: &str, model: &str) -> Result<usize> 
     let url = format!("{}/api/show", ollama_url.trim_end_matches('/'));
     let body = serde_json::json!({ "name": model });
 
-    let resp = reqwest::Client::new()
+    let resp = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .context("Failed to build HTTP client")?
         .post(&url)
         .json(&body)
         .send()
@@ -291,11 +294,18 @@ async fn detect_embedding_ndims(ollama_url: &str, model: &str) -> Result<usize> 
 }
 
 /// Extract embedding dimensions from the `model_info` object returned by `/api/show`.
+///
+/// Returns `None` if no embedding_length key is found or the value is outside
+/// the valid range (1..=10_000).
 fn parse_embedding_ndims(model_info: &Value) -> Option<usize> {
     let obj = model_info.as_object()?;
     for (key, value) in obj {
         if key.ends_with(".embedding_length") {
-            return value.as_u64().map(|v| v as usize);
+            let dims = value.as_u64().map(|v| v as usize)?;
+            if (1..=10_000).contains(&dims) {
+                return Some(dims);
+            }
+            return None;
         }
     }
     None
@@ -357,6 +367,22 @@ mod tests {
     #[test]
     fn test_parse_embedding_ndims_not_object() {
         let model_info = serde_json::json!("not an object");
+        assert_eq!(parse_embedding_ndims(&model_info), None);
+    }
+
+    #[test]
+    fn test_parse_embedding_ndims_zero() {
+        let model_info = serde_json::json!({
+            "nomic-bert.embedding_length": 0
+        });
+        assert_eq!(parse_embedding_ndims(&model_info), None);
+    }
+
+    #[test]
+    fn test_parse_embedding_ndims_too_large() {
+        let model_info = serde_json::json!({
+            "nomic-bert.embedding_length": 100_000
+        });
         assert_eq!(parse_embedding_ndims(&model_info), None);
     }
 

@@ -64,7 +64,7 @@ pub struct ApiArgs {
     pub port: u16,
 
     /// Host to bind to
-    #[arg(long, default_value = "0.0.0.0")]
+    #[arg(long, default_value = "127.0.0.1")]
     pub host: String,
 }
 
@@ -107,13 +107,24 @@ mod tests {
 
     #[test]
     fn test_parse_api() {
-        let cli =
-            Cli::try_parse_from(["elmer-bot", "api", "--port", "8080", "--host", "127.0.0.1"])
-                .unwrap();
+        let cli = Cli::try_parse_from(["elmer-bot", "api", "--port", "8080", "--host", "0.0.0.0"])
+            .unwrap();
         match cli.command {
             Commands::Api(args) => {
                 assert_eq!(args.port, 8080);
+                assert_eq!(args.host, "0.0.0.0");
+            }
+            _ => panic!("Expected Api command"),
+        }
+    }
+
+    #[test]
+    fn test_api_default_host_is_localhost() {
+        let cli = Cli::try_parse_from(["elmer-bot", "api"]).unwrap();
+        match cli.command {
+            Commands::Api(args) => {
                 assert_eq!(args.host, "127.0.0.1");
+                assert_eq!(args.port, 3000);
             }
             _ => panic!("Expected Api command"),
         }
