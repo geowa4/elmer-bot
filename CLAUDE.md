@@ -39,5 +39,12 @@ elmer-bot is a RAG-powered AI assistant using Ollama for local LLM inference. It
 - Embedding dimensions are auto-detected from Ollama's `/api/show` endpoint, or manually set via `--embedding-ndims`
 - Document embeddings use `"search_document: "` prefix; queries use `"search_query: "` prefix (nomic-embed-text convention)
 - Discord string truncation uses `.chars().take(N)` to avoid panicking on multi-byte UTF-8
+- Logging: default filter is `warn,elmer_bot=info` (set in `main.rs`); `-v` = `info`, `-vv` = `debug`, `-vvv` = `trace`
 
-**Runtime dependency:** Requires Ollama running at `localhost:11434` with models pulled. The Discord bot requires `DISCORD_TOKEN` env var.
+**Discord mention detection (`src/discord.rs`):**
+- Users typically @mention the bot's **role** (`<@&ROLE_ID>`), not the bot user (`<@USER_ID>`)
+- Mention detection checks three sources: `message.mentions` vec, content string patterns (`<@ID>`, `<@!ID>`), and role mentions via guild member cache lookup
+- `mention_as_prefix` is explicitly `false` — poise does not consume mentions as prefix commands
+- `extract_question` strips user mention patterns but not role mentions from content; role mention syntax (`<@&...>`) remains in the question text
+
+**Runtime dependency:** Requires Ollama running at `localhost:11434` with models pulled. The Discord bot requires `DISCORD_TOKEN` env var (supports `.env` via dotenvy).

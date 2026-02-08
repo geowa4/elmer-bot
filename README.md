@@ -10,9 +10,9 @@ A RAG-powered AI assistant that answers questions from your markdown documents. 
 ## Quick start
 
 ```bash
-# Pull models
-ollama pull mistral:7b
-ollama pull nomic-embed-text
+# Pull default models
+ollama pull ministral-3:8b          # LLM for answering
+ollama pull nomic-embed-text-v2-moe # embeddings
 
 # Ingest documents
 cargo run -- ingest --path ./docs
@@ -27,6 +27,8 @@ cargo run -- api --port 3000
 DISCORD_TOKEN=your_token cargo run -- discord
 ```
 
+Models are configurable via `--model` and `--embedding-model` flags. Embedding dimensions are auto-detected from Ollama.
+
 ## Interfaces
 
 - **CLI** -- `elmer-bot query "your question"` for one-off answers
@@ -36,6 +38,6 @@ DISCORD_TOKEN=your_token cargo run -- discord
 ## Requirements
 
 - Rust toolchain
-- [Ollama](https://ollama.com) running locally with an LLM and embedding model pulled
+- [Ollama](https://ollama.com) running locally
 - `protoc` (protobuf compiler) for building LanceDB
-- `DISCORD_TOKEN` env var (Discord bot only)
+- `DISCORD_TOKEN` env var or `.env` file (Discord bot only)
