@@ -1,3 +1,4 @@
+use crate::guardrails::{self, REJECTION_MESSAGE};
 use anyhow::{Context, Result};
 use arrow_array::{types::Float64Type, ArrayRef, FixedSizeListArray, RecordBatch, StringArray};
 use lancedb::arrow::arrow_schema::{DataType, Field, Fields, Schema};
@@ -207,8 +208,34 @@ impl AppCore {
         Ok(doc_count)
     }
 
-    /// Query the RAG system
+    /// Query the RAG system with input/output guardrails.
+    ///
+    /// Pipeline: input guardrail → RAG query → output guardrail.
+    /// Off-topic questions or answers are rejected with a standard message.
     pub async fn query(&self, question: &str) -> Result<String> {
+        if !guardrails::validate_input(&self.client, &self.config.llm_model, question).await? {
+            tracing::warn!(question, "Input guardrail rejected off-topic question");
+            return Ok(REJECTION_MESSAGE.to_string());
+        }
+
+        let answer = self.rag_query(question).await?;
+
+        if !guardrails::validate_output(&self.client, &self.config.llm_model, question, &answer)
+            .await?
+        {
+            tracing::warn!(
+                question,
+                answer,
+                "Output guardrail rejected off-topic response"
+            );
+            return Ok(REJECTION_MESSAGE.to_string());
+        }
+
+        Ok(answer)
+    }
+
+    /// Run the RAG pipeline: open table → vector search → agent prompt.
+    async fn rag_query(&self, question: &str) -> Result<String> {
         let table: lancedb::Table = self
             .db
             .open_table(TABLE_NAME)

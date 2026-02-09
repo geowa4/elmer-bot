@@ -2,6 +2,7 @@ mod api;
 mod cli;
 mod core;
 mod discord;
+mod guardrails;
 
 use anyhow::Result;
 use clap::Parser;

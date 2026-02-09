@@ -147,7 +147,7 @@ async fn event_handler(
                 || role_mentioned;
 
             if mentioned {
-                tracing::info!("Mention detected from {}", new_message.author.name);
+                tracing::info!("Mention detected from {}: {}", new_message.author.name, new_message.content);
                 if let Err(e) = handle_mention(ctx, new_message, data, bot_id).await {
                     tracing::error!("Failed to handle mention: {}", e);
                     let _ = new_message
@@ -182,9 +182,10 @@ async fn handle_mention(
         return Ok(());
     }
 
-    let _typing = msg.channel_id.start_typing(&ctx.http);
+    let typing = msg.channel_id.start_typing(&ctx.http);
 
     let response = query_with_fallback(&data.core, &question).await;
+    drop(typing);
 
     msg.reply(&ctx.http, &truncate_for_discord(&response))
         .await?;

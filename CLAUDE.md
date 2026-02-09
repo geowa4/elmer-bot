@@ -41,6 +41,15 @@ elmer-bot is a RAG-powered AI assistant using Ollama for local LLM inference. It
 - Discord string truncation uses `.chars().take(N)` to avoid panicking on multi-byte UTF-8
 - Logging: default filter is `warn,elmer_bot=info` (set in `main.rs`); `-v` = `info`, `-vv` = `debug`, `-vvv` = `trace`
 
+**Input/output guardrails (`src/guardrails.rs`):**
+- Pipeline: input guardrail → RAG query → output guardrail, enforced in `AppCore::query()`
+- Uses rig extractors with `JsonSchema`-derived structs (`InputValidation`, `OutputValidation`) for structured LLM output
+- Allowed topics: amateur radio, physics, and general science (generous — tangentially related topics pass)
+- Rejection returns `"I'm sorry. I don't know how to answer that question."` and logs at `warn`
+- Fail-closed: extractor errors are treated as off-topic (rejects rather than passes through)
+- Always on across all interfaces (CLI, API, Discord) — no flag to disable
+- Uses the same model as the main query (`--model`)
+
 **Discord mention detection (`src/discord.rs`):**
 - Users typically @mention the bot's **role** (`<@&ROLE_ID>`), not the bot user (`<@USER_ID>`)
 - Mention detection checks three sources: `message.mentions` vec, content string patterns (`<@ID>`, `<@!ID>`), and role mentions via guild member cache lookup
